@@ -19,7 +19,8 @@
  * in view, so they load at once). If no form has appeared 6 seconds after the
  * script was requested, the "Form not loading?" box is shown, as on live.
  * Nothing here submits anything. Where the form goes is HubSpot's setting,
- * unless the mount names an after_submit_url (see goAfter below).
+ * unless the mount names an after_submit_url (see goAfter below). Such a form
+ * also makes sure the tag manager has heard "form sent" before it redirects.
  */
 (function () {
 	'use strict';
@@ -286,21 +287,164 @@
 		return wantsToken(el) ? url.split('{trial_token}').join(encodeURIComponent(tokenOf(el))) : url;
 	}
 
-	function goAfter(el) {
+	/*
+	 * The tags that count a sent form (the tag manager's HubSpot listeners) hear HubSpot's "form sent"
+	 * signal only once the container runs, and the site plugin starts the container late (asset-panda-site
+	 * 1.3.13: in a quiet moment, never while a visitor types). A visitor who types straight away is sent
+	 * before it runs, and the redirect then left the page with nothing counted. So a developer-embed form
+	 * that redirects:
+	 * - asks for the container when the visitor submits (window.apStartTags, as the demo calendar does at
+	 *   a booking): it loads while HubSpot answers and is usually running by then;
+	 * - if it is still not running when HubSpot answers, waits for it and raises the signal once more for
+	 *   the listeners that missed it;
+	 * - then gives a container asked for here time to send before it redirects. One that has only just
+	 *   started hears the signal, but its tags' own libraries (Google Analytics' among them) are still
+	 *   loading. Measured on the trial page, the Analytics hit left 2 to 3 times as long after the request
+	 *   as the container took to start (0.6 s on a fast line, 4.5 s on a throttled phone), so the wait
+	 *   follows that start time: TAGS_SETTLE times it, TAGS_GRACE at least.
+	 * Bounds: a container not running TAGS_LOAD after it was asked for is taken as blocked and not waited
+	 * for, and the redirect is never held longer than TAGS_MAX after HubSpot's answer. No loader on the page
+	 * (staging, tracking off for the path), or a container already running when the visitor submitted: the
+	 * redirect is immediate, as before. A listener that heard the first signal never hears the second: the
+	 * signal is repeated only when no container was running at the first, and the kit's own listener runs
+	 * goAfter once per mount.
+	 */
+	var TAGS_LOAD = 2000;
+	var TAGS_SETTLE = 2.5;
+	var TAGS_GRACE = 400;
+	var TAGS_MAX = 3000;
+	var tagsAskedAt = 0; // when the container this script waits on was asked for; 0: it never had to wait on one
+	var tagsRanAt = 0; // when that container had worked through its queue (its listener tags are in place)
+	var tagsCalls = []; // what waits for that
+
+	function tagsLoader() {
+		return typeof window.apStartTags === 'function';
+	}
+
+	function tagsRunning() {
+		return !!window.google_tag_manager;
+	}
+
+	/* When the loader asked for the container: the snippet's own 'gtm.start' message. 0: not asked for. */
+	function tagsRequestedAt() {
+		var list = window.dataLayer;
+		for (var i = 0; list && i < list.length; i++) {
+			if (list[i] && list[i]['gtm.start']) {
+				return Number(list[i]['gtm.start']) || 0;
+			}
+		}
+		return 0;
+	}
+
+	/*
+	 * Asks for the container unless it runs already, and leaves a marker behind the loader's own message
+	 * in its queue: the marker's callback runs once the container has worked through the queue up to it.
+	 */
+	function startTags() {
+		if (tagsAskedAt || !tagsLoader() || tagsRunning()) {
+			return;
+		}
+		try {
+			window.apStartTags();
+		} catch (e) {}
+		// The loader may have asked for it before (and it is still loading, or blocked): count from then.
+		tagsAskedAt = tagsRequestedAt() || Date.now();
+		try {
+			window.dataLayer = window.dataLayer || [];
+			window.dataLayer.push({
+				event: 'ap_tags_ready',
+				eventCallback: function () {
+					if (tagsRanAt) {
+						return;
+					}
+					tagsRanAt = Date.now();
+					var calls = tagsCalls;
+					tagsCalls = [];
+					for (var i = 0; i < calls.length; i++) {
+						calls[i]();
+					}
+				},
+				eventTimeout: TAGS_LOAD
+			});
+		} catch (e) {}
+	}
+
+	/* resend: raises HubSpot's "form sent" signal again, for listeners that were not there the first time. */
+	function goAfter(el, resend) {
 		var url = afterUrl(el);
 		if (!url || el.getAttribute('data-ap-hs-sent')) {
 			return;
 		}
 		el.setAttribute('data-ap-hs-sent', '1');
+		var gone = false;
+		var leave = function () {
+			if (gone) {
+				return;
+			}
+			gone = true;
+			window.location.assign(url);
+		};
 		var note = document.createElement('p');
 		note.className = 'ap-form-hero__after';
 		var link = document.createElement('a');
 		link.href = url;
 		link.textContent = 'Continue';
+		// The visitor left by the link during a wait: the automatic redirect stands down.
+		link.addEventListener('click', function () {
+			gone = true;
+		});
 		note.appendChild(document.createTextNode('Not redirected? '));
 		note.appendChild(link);
 		el.appendChild(note);
-		window.location.assign(url);
+		if (!resend || !tagsLoader()) {
+			leave();
+			return;
+		}
+		var answered = Date.now();
+		var heard = tagsRunning(); // a running container's listeners are hearing this very signal
+		startTags();
+		if (!tagsAskedAt) {
+			// Running before the visitor submitted: nothing to wait for.
+			leave();
+			return;
+		}
+		var latest = answered + TAGS_MAX;
+		var settle = function () {
+			if (gone) {
+				return;
+			}
+			if (!heard) {
+				try {
+					resend();
+				} catch (e) {}
+			}
+			var need = Math.max(TAGS_GRACE, TAGS_SETTLE * (tagsRanAt - tagsAskedAt));
+			window.setTimeout(leave, Math.max(0, Math.min(latest, tagsRanAt + need) - Date.now()));
+		};
+		if (tagsRanAt) {
+			settle();
+			return;
+		}
+		var timer = window.setTimeout(leave, Math.max(0, Math.min(latest, tagsAskedAt + TAGS_LOAD) - Date.now()));
+		tagsCalls.push(function () {
+			window.clearTimeout(timer);
+			settle();
+		});
+	}
+
+	/* A redirecting form starts the tag manager as the visitor submits (button, or Enter in a field). */
+	function startTagsOnSubmit(el) {
+		if (el.getAttribute('data-ap-hs-tags')) {
+			return;
+		}
+		el.setAttribute('data-ap-hs-tags', '1');
+		el.addEventListener('submit', startTags, true);
+		el.addEventListener('click', function (event) {
+			var target = event.target;
+			if (target && target.closest && target.closest('button[type="submit"], input[type="submit"]')) {
+				startTags();
+			}
+		}, true);
 	}
 
 	/* The kit mount a developer-embed form belongs to: its instance's root, else the form ID. */
@@ -363,7 +507,9 @@
 			var form = formFromEvent(event);
 			var el = form ? mountOfForm(form) : null;
 			if (el && el.getAttribute('data-ap-hs-after')) {
-				goAfter(el);
+				goAfter(el, function () {
+					window.dispatchEvent(new CustomEvent(event.type, { detail: event.detail }));
+				});
 			}
 		});
 	}
@@ -425,6 +571,7 @@
 			if (after) {
 				hookDeveloperAfter();
 				pollDeveloperToken(el);
+				startTagsOnSubmit(el);
 			}
 			// The developer script draws every .hs-form-html on the page when it
 			// runs; one copy per portal is enough.
