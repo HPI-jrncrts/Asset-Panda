@@ -11,7 +11,8 @@
  * field data-zi-field-enriched / data-zi-input-enriched, and a field is shown
  * only when enrichment reports it could NOT fill it. On submit, every enrich
  * field enrichment did not fill is revealed so HubSpot's validation can ask
- * for it. Rows holding only hidden tracking inputs are collapsed.
+ * for it, and stays shown from then on: ZoomInfo may be blocked or never
+ * answer. Rows holding only hidden tracking inputs are collapsed.
  *
  * Every state write is guarded (no change, no write), so the MutationObserver
  * that re-applies the rules after HubSpot or ZoomInfo touch the form settles
@@ -206,7 +207,8 @@
 	/*
 	 * One pass over the form. `submitting` switches the enrich rule from
 	 * "show only what enrichment could not fill" to "show everything it did
-	 * not fill", as live does on submit.
+	 * not fill", as live does on submit; what a submit showed stays shown on
+	 * every later pass.
 	 */
 	function apply(mount, submitting) {
 		var form = mount.querySelector('form');
@@ -215,6 +217,9 @@
 		}
 		relabel(mount, form);
 		var enrich = enrichList(mount);
+		// Fields a submit had to ask for, by name. HubSpot redraws the form with its
+		// errors right after, and that pass must not hide them again.
+		var asked = mount.apAskedFields || (mount.apAskedFields = {});
 
 		Array.prototype.forEach.call(form.querySelectorAll('input, select, textarea'), function (control) {
 			if (control.type === 'hidden') {
@@ -228,7 +233,10 @@
 			}
 			var state = enrichState(control);
 			var filled = state === 'true' && String(control.value || '').trim() !== '';
-			if (submitting ? !filled : state === 'false') {
+			if (submitting && !filled) {
+				asked[control.name] = true;
+			}
+			if (asked[control.name] || state === 'false') {
 				showField(group, shell);
 			} else {
 				hide(shell);
