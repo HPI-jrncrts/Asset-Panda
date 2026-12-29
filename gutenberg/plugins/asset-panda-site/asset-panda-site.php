@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name:       Asset Panda Site
- * Description:       Site-wide setup for www.assetpanda.com that is not page content: Google Tag Manager and Cookiebot, security headers, forced HTTPS and the homepage Ursa demo frame (production host only), a reload of any page that arrives damaged, a log line for any request slower than 3 seconds, a user enumeration guard, sign-in protection (lockout, Google reCAPTCHA v3), WordPress's emoji script kept off the pages, plus one-time Yoast SEO and site identity setup. Settings → Asset Panda Site.
+ * Description:       Site-wide setup for www.assetpanda.com that is not page content: Google Tag Manager and Cookiebot, security headers, forced HTTPS and the homepage Ursa demo frame (production host only), a reload of any page that arrives damaged, a log line for any request slower than 3 seconds, a user enumeration guard, sign-in protection (lockout, Google reCAPTCHA v3), WordPress's emoji script kept off the pages, forms that take work emails only, plus one-time Yoast SEO and site identity setup. Settings → Asset Panda Site.
  * Version:           1.3.9
  * Requires at least: 6.5
  * Requires PHP:      7.4
@@ -93,7 +93,7 @@ if ( version_compare( PHP_VERSION, '7.4', '<' ) ) {
 	return;
 }
 
-$ap_site_includes = array( 'slow-log', 'environment', 'page-guard', 'tracking', 'headers', 'users', 'login', 'performance', 'homepage', 'header-ctas', 'media', 'seo', 'identity', 'rest', 'admin' );
+$ap_site_includes = array( 'slow-log', 'environment', 'work-email', 'page-guard', 'tracking', 'headers', 'users', 'login', 'performance', 'homepage', 'header-ctas', 'media', 'seo', 'identity', 'rest', 'admin' );
 foreach ( $ap_site_includes as $ap_site_include ) {
 	if ( ! is_readable( AP_SITE_DIR . '/includes/' . $ap_site_include . '.php' ) ) {
 		ap_site_fail( 'file includes/' . $ap_site_include . '.php is missing; the plugin is idle. Re-upload the zip.' );

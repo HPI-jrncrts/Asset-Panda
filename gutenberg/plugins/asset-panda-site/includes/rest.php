@@ -172,6 +172,11 @@ function ap_site_status() {
 				'active'  => ap_site_no_emoji_on(),
 				'note'    => 'any host; core emoji detection script, styles and s.w.org prefetch not printed on the front end',
 			),
+			'work_email' => array(
+				'setting' => (bool) $s['work_email'],
+				'exclude' => $s['work_email_exclude'],
+				'note'    => 'any host; forms refuse personal email addresses',
+			),
 		),
 		'yoast'            => ap_site_yoast_ready() ? ap_site_yoast_version() : null,
 		'kill_switch'      => defined( 'AP_SITE_DISABLE' ) && AP_SITE_DISABLE,

@@ -204,6 +204,30 @@ function ap_site_sanitize_settings( $input ) {
 		}
 		$out['recaptcha_hosts'] = array_values( array_unique( $hosts ) );
 	}
+	if ( isset( $input['work_email_message'] ) ) {
+		$text = sanitize_text_field( (string) $input['work_email_message'] );
+		if ( '' !== $text ) {
+			$out['work_email_message'] = $text;
+		} else {
+			ap_site_settings_error( 'The work email message cannot be empty; kept the previous one.' );
+		}
+	}
+	if ( array_key_exists( 'work_email_domains', $input ) ) {
+		$list = array();
+		foreach ( ap_site_lines( $input['work_email_domains'] ) as $entry ) {
+			$domain = ap_site_work_email_domain( $entry );
+			if ( '' !== $domain ) {
+				$list[] = $domain;
+			} else {
+				ap_site_settings_error( 'Ignored "' . $entry . '": write a domain like gmail.com, or yahoo.* for every country ending.' );
+			}
+		}
+		if ( $list ) {
+			$out['work_email_domains'] = array_values( array_unique( $list ) );
+		} else {
+			ap_site_settings_error( 'The personal email list cannot be empty; kept the previous one. To stop the check, untick it.' );
+		}
+	}
 	foreach ( ap_site_pattern_keys() as $key ) {
 		if ( ! array_key_exists( $key, $input ) ) {
 			continue;
@@ -352,6 +376,12 @@ function ap_site_render_admin_page() {
 					<td>Any host. WordPress's emoji detection script, its styles and the s.w.org prefetch are not printed on the pages (its blob Worker stalls the main thread ~400 ms in PageSpeed runs). Browsers render emoji from the system font; admin screens unchanged.</td>
 				</tr>
 				<tr>
+					<td>Work emails only</td>
+					<td><?php echo ap_site_badge( ! empty( $s['work_email'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput ?></td>
+					<td><?php echo ap_site_badge( ! empty( $s['work_email'] ) && '' !== ap_site_work_email_html( $s ) && ! ( defined( 'AP_SITE_DISABLE' ) && AP_SITE_DISABLE ) ); // phpcs:ignore WordPress.Security.EscapeOutput ?></td>
+					<td>Any host. Forms are not sent while the email is a personal mailbox; the visitor is asked for a work email.</td>
+				</tr>
+				<tr>
 					<td>Strict-Transport-Security</td>
 					<td colspan="3">Not set here. It comes from a WP Engine Web Rule (Header Rules, "When: All responses"): <code>max-age=63072000; includeSubDomains; preload</code>, unquoted. Recreate it if www moves to another install.</td>
 				</tr>
@@ -464,6 +494,16 @@ function ap_site_render_admin_page() {
 				<tr>
 					<th scope="row">Emoji script</th>
 					<td><label><input type="checkbox" name="<?php echo esc_attr( $name ); ?>[no_emoji_scripts]" value="1" <?php checked( $s['no_emoji_scripts'] ); ?> /> Keep WordPress's emoji detection script off the pages (PageSpeed: removes a ~400 ms main-thread stall; emoji still render from the system font)</label></td>
+				</tr>
+				<tr>
+					<th scope="row">Work emails only</th>
+					<td>
+						<label><input type="checkbox" name="<?php echo esc_attr( $name ); ?>[work_email]" value="1" <?php checked( $s['work_email'] ); ?> /> Refuse personal email addresses in every form on the site</label><br />
+						<label>Message under the field<br /><input type="text" class="large-text" name="<?php echo esc_attr( $name ); ?>[work_email_message]" value="<?php echo esc_attr( $s['work_email_message'] ); ?>" /></label><br />
+						<label>Refused domains (one per line; yahoo.* covers every country ending)<br /><textarea name="<?php echo esc_attr( $name ); ?>[work_email_domains]" rows="8" cols="50" class="code"><?php echo esc_textarea( implode( "\n", (array) $s['work_email_domains'] ) ); ?></textarea></label><br />
+						<label>Pages that accept any email (one path per line, e.g. /partners/)<br /><textarea name="<?php echo esc_attr( $name ); ?>[work_email_exclude]" rows="2" cols="50" class="code"><?php echo esc_textarea( implode( "\n", (array) $s['work_email_exclude'] ) ); ?></textarea></label>
+						<p class="description">Clear the WP Engine cache after a change. Leave HubSpot's own "block free email providers" off on the demo and quote forms: those are sent in the background, so HubSpot would drop the lead while the visitor still got the calendar.</p>
+					</td>
 				</tr>
 				<tr>
 					<th scope="row">Sign-in protection</th>

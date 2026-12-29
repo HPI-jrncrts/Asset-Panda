@@ -66,6 +66,13 @@ function ap_site_defaults() {
 		// Lighthouse and PageSpeed runs (TBT 1.4–1.7 s on the AIP page); every supported browser renders emoji itself.
 		'no_emoji_scripts'         => true,
 
+		// Work emails only (includes/work-email.php, any host): forms refuse Gmail, Outlook, Yahoo and other personal
+		// mailboxes (Joseph 2026-12-29, for the sales team).
+		'work_email'               => true,
+		'work_email_message'       => 'Please use your work email address. Personal emails (Gmail, Outlook, Yahoo) can\'t be used here.',
+		'work_email_domains'       => ap_site_work_email_default_domains(),
+		'work_email_exclude'       => array(),
+
 		// Sign-in protection (includes/login.php, any host): lockout after failed sign-ins, one message for any wrong
 		// username or password, XML-RPC off.
 		'login_guard'              => true,
@@ -127,12 +134,12 @@ function ap_site_defaults() {
 
 /** Setting keys that are on/off switches. */
 function ap_site_bool_keys() {
-	return array( 'tracking', 'cookiebot', 'geotargetly', 'headers', 'csp_report_only', 'https_redirect', 'ursa_demo', 'sitemap_exclude', 'user_enumeration', 'no_emoji_scripts', 'login_guard', 'recaptcha' );
+	return array( 'tracking', 'cookiebot', 'geotargetly', 'headers', 'csp_report_only', 'https_redirect', 'ursa_demo', 'sitemap_exclude', 'user_enumeration', 'no_emoji_scripts', 'login_guard', 'recaptcha', 'work_email' );
 }
 
 /** Setting keys that hold path pattern lists. */
 function ap_site_pattern_keys() {
-	return array( 'tracking_exclude', 'cookiebot_exclude', 'xfo_omit', 'sitemap_exclude_patterns' );
+	return array( 'tracking_exclude', 'cookiebot_exclude', 'xfo_omit', 'sitemap_exclude_patterns', 'work_email_exclude' );
 }
 
 /**
